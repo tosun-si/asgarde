@@ -54,6 +54,33 @@ The mapping of a `Failure` to a `BadRecord`:
 | `failure.exception` | The exception, as a string |
 | `failure.exceptionStacktrace` | The stack trace |
 | `failure.description` | The pipeline step |
+
+### Example: write errors of BigtableIO
+
+`BigtableIO.write()` supports the `ErrorHandler` too. The failures of the Asgarde steps and the mutations rejected by
+Bigtable go to the same dead letter queue:
+
+```java
+final WithFailures.Result<PCollection<KV<ByteString, Iterable<Mutation>>>, Failure> result = CollectionComposer.of(messages)
+        .apply("To mutations", new ToMutationsFn()) // Extends BaseElementFn.
+        .getResult();
+
+result.output().apply("Write to Bigtable", BigtableIO.write()
+        .withProjectId("my-project")
+        .withInstanceId("my-instance")
+        .withTableId("my-table")
+        .withErrorHandler(errorHandler));
+
+errorHandler.addErrorCollection(result.failures().apply("To bad records", FailureTransforms.toBadRecords()));
+
+// After all the steps using the error handler.
+errorHandler.close();
+```
+
+<Aside>
+Only the data errors go to the `ErrorHandler`: an unknown column family or an invalid mutation. The other
+errors (permissions, timeouts...) fail the bundle, and the runner retries it.
+</Aside>
 </TabItem>
 <TabItem label="Python">
 `Failure.to_bad_record` converts a failure to the dead letter format of the Beam `with_exception_handling`,

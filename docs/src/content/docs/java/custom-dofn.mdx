@@ -43,3 +43,28 @@ non generic `DoFn`.
 <Aside>
 The composer applies a copy of the `DoFn` bound to the step name: the same instance can be applied in several steps.
 </Aside>
+
+## With the `@Element` parameter
+
+The `@ProcessElement` method accepts the usual Beam parameters, such as `@Element`, `OutputReceiver` and
+`MultiOutputReceiver`. Without a `ProcessContext`, output the result and the failure with the tags of `BaseElementFn`:
+
+```java
+public class ParseFn extends BaseElementFn<String, Integer> {
+
+    @ProcessElement
+    public void processElement(@Element String value, MultiOutputReceiver out) {
+        try {
+            out.get(outputTag).output(Integer.parseInt(value));
+        } catch (Throwable throwable) {
+            // Builds the Failure with the step name, increments the failure counter and rethrows JVM errors.
+            out.get(failuresTag).output(toFailure(value, throwable));
+        }
+    }
+}
+```
+
+<Aside>
+`toFailure` doesn't [encode the input element](/asgarde/concepts/failure/#encoded-elements). To use
+`withEncodedElements`, add a `ProcessContext ctx` parameter to the method and call `outputFailure(ctx, throwable)`.
+</Aside>
