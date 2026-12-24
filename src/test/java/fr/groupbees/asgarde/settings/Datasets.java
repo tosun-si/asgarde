@@ -3,9 +3,9 @@ package fr.groupbees.asgarde.settings;
 import com.fasterxml.jackson.core.type.TypeReference;
 import fr.groupbees.asgarde.CollectionComposerTest;
 import fr.groupbees.asgarde.Failure;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.collect.ImmutableMap;
 
 import java.io.Serializable;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,11 +43,13 @@ public class Datasets {
     public static final List<Team> INPUT_TEAMS_NO_FAILURE = JsonUtil.deserializeFromResourcePath(
             "inputs/input-five-teams-no-failure.json", TEAM_TYPE_REF);
 
-    public static final Map<String, Supplier<RuntimeException>> TEAMS_WITH_ERROR = ImmutableMap.of(
-            TeamNames.PSG.toString(), NO_AUTH_SCORE_PSG_EXCEPTION,
-            TeamNames.BAYERN.toString(), BAYERN_NOT_HAVE_NICKNAME_EXCEPTION,
-            TeamNames.JUVENTUS.toString(), NO_AUTH_PROFIT_JUVE_EXCEPTION
-    );
+    public static final Map<String, Supplier<RuntimeException>> TEAMS_WITH_ERROR = new HashMap<>();
+
+    static {
+        TEAMS_WITH_ERROR.put(TeamNames.PSG.toString(), NO_AUTH_SCORE_PSG_EXCEPTION);
+        TEAMS_WITH_ERROR.put(TeamNames.BAYERN.toString(), BAYERN_NOT_HAVE_NICKNAME_EXCEPTION);
+        TEAMS_WITH_ERROR.put(TeamNames.JUVENTUS.toString(), NO_AUTH_PROFIT_JUVE_EXCEPTION);
+    }
 
     public static final List<Failure> EXPECTED_THREE_FAILURES = FAILURE_THREE_TEAMS.stream()
             .map(Datasets::toFailure)
