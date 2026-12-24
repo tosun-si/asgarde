@@ -41,7 +41,7 @@ jobs:
           if [ -n "$INPUT_BEAM_VERSION" ]; then
             LATEST="$INPUT_BEAM_VERSION"
           else
-            LATEST=$(curl --proto '=https' --tlsv1.2 -fsSL https://repo1.maven.org/maven2/org/apache/beam/beam-sdks-java-core/maven-metadata.xml \
+            LATEST=$(curl --proto '=https' --tlsv1.2 -fsSL --retry 5 https://repo1.maven.org/maven2/org/apache/beam/beam-sdks-java-core/maven-metadata.xml \
               | grep -oP '(?<=<release>)[^<]+')
           fi
           echo "Latest Beam version: $LATEST"
@@ -79,6 +79,26 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
+      # Separate from the tests: a Maven Central error (e.g. 429) is retried here, a failing test never is.
+      - name: Resolve dependencies
+        env:
+          BEAM_VERSION: ${{ matrix.beam-label == 'latest' && needs.resolve-beam-version.outputs.latest || '' }}
+        run: |
+          # go-offline misses the Surefire provider, only resolved when the tests start.
+          SUREFIRE_VERSION=$(sed -n 's:.*<maven-surefire-plugin.version>\(.*\)</.*:\1:p' pom.xml)
+          resolve() {
+            mvn -B -ntp dependency:go-offline dependency:get \
+              -Dartifact="org.apache.maven.surefire:surefire-junit4:$SUREFIRE_VERSION" \
+              ${BEAM_VERSION:+-Dbeam.version=$BEAM_VERSION}
+          }
+          for delay in 30 60 120; do
+            resolve && exit 0
+            echo "::warning::Dependency resolution failed, retrying in ${delay}s"
+            sleep "$delay"
+          done
+          resolve
+
+      # The report-beam-regression job looks for this step by its name.
       - name: Run tests
         env:
           BEAM_VERSION: ${{ matrix.beam-label == 'latest' && needs.resolve-beam-version.outputs.latest || '' }}
@@ -145,6 +165,7 @@ jobs:
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       issues: write
     steps:
       - name: Open or update the Beam compatibility issue
@@ -154,6 +175,14 @@ jobs:
           BEAM_VERSION: ${{ needs.resolve-beam-version.outputs.latest }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # Only a failed build or test against the latest Beam is a regression, not an infrastructure error.
+          FAILED=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.name | startswith("Test (Beam latest")) | .steps[] | select(.name == "Run tests" and .conclusion == "failure")] | length')
+          if [ "$FAILED" -eq 0 ]; then
+            echo "::notice::No test failure against Beam $BEAM_VERSION: no issue opened"
+            exit 0
+          fi
+
           TITLE="Beam compatibility: tests fail with Beam $BEAM_VERSION"
           BODY="The weekly compatibility run failed against Beam \`$BEAM_VERSION\`: $RUN_URL"
           EXISTING=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
